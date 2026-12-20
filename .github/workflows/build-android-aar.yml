@@ -1,0 +1,61 @@
+name: Build Psiphon Android AAR
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build Psiphon Android image
+        working-directory: MobileLibrary/Android
+        run: |
+          set -o pipefail
+          docker build \
+            --no-cache=true \
+            --platform=linux/amd64 \
+            -t psiandroid \
+            -f Dockerfile .. 2>&1 | tee docker-build.log
+
+      - name: Verify Docker image
+        run: docker images psiandroid
+
+      - name: Build Android AAR
+        run: |
+          set -o pipefail
+          docker run \
+            --platform=linux/amd64 \
+            --user "$(id -u):$(id -g)" \
+            --rm \
+            -v "$GITHUB_WORKSPACE:/go/src/github.com/Psiphon-Labs/psiphon-tunnel-core" \
+            psiandroid \
+            /bin/bash -c \
+            'cd /go/src/github.com/Psiphon-Labs/psiphon-tunnel-core/MobileLibrary/Android && ./make.bash' \
+            2>&1 | tee "$GITHUB_WORKSPACE/MobileLibrary/Android/aar-build.log"
+
+      - name: Verify AAR
+        run: |
+          test -s MobileLibrary/Android/ca.psiphon.aar
+          ls -lh MobileLibrary/Android/ca.psiphon.aar
+          unzip -l MobileLibrary/Android/ca.psiphon.aar
+
+      - name: Upload build artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: psiphon-android-aar
+          path: |
+            MobileLibrary/Android/ca.psiphon.aar
+            MobileLibrary/Android/aar-build.log
+            MobileLibrary/Android/docker-build.log
+            MobileLibrary/Android/psiphon-tunnel-core_buildinfo.txt
+          if-no-files-found: warn
+          retention-days: 7
